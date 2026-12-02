@@ -1,0 +1,59 @@
+arazzo: 1.1.0
+info:
+  title: Arazzo Workflow
+  version: 1.0.0
+sourceDescriptions:
+- name: LocationApi
+  url: "../openapi/location.yaml"
+  type: openapi
+- name: ProductsApi
+  url: "../openapi/products.yaml"
+  type: openapi
+workflows:
+- workflowId: GetProducts
+  inputs:
+    required:
+    - getLocation
+    type: object
+    properties:
+      getLocation:
+        required:
+        - userEmail
+        type: object
+        properties:
+          userEmail:
+            type: string
+            format: email
+  steps:
+  - stepId: getLocation
+    parameters:
+    - name: userEmail
+      in: query
+      value: "$inputs.getLocation.userEmail"
+    - name: Authorization
+      in: header
+      value: "$specmatic.auth"
+    successCriteria:
+    - condition: "$statusCode == 200"
+    outputs:
+      userId: "$response.body#/userId"
+      locationCode: "$response.body#/locationCode"
+    operationId: "$sourceDescriptions.LocationApi.getLocation"
+  - stepId: getProducts
+    parameters:
+    - name: locationCode
+      in: query
+      value: "$steps.getLocation.outputs.locationCode"
+    - name: Authorization
+      in: header
+      value: "$specmatic.auth"
+    successCriteria:
+    - condition: "$statusCode == 200"
+    outputs:
+      body: "$response.body"
+    operationId: "$sourceDescriptions.ProductsApi.getProducts"
+  outputs:
+    userId: "$steps.getLocation.outputs.userId"
+    userLocationCode: "$steps.getLocation.outputs.locationCode"
+    availableProducts: "$steps.getProducts.outputs.body"
+

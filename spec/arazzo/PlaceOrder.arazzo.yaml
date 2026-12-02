@@ -1,129 +1,83 @@
-arazzo: 1.1.0
+arazzo: 1.2.0
 info:
   title: Arazzo Workflow
   version: 1.0.0
 sourceDescriptions:
-  - name: LocationApi
-    url: ../openapi/location.yaml
-    type: openapi
-  - name: ProductsApi
-    url: ../openapi/products.yaml
-    type: openapi
-  - name: OrdersApi
-    url: ../openapi/orders.yaml
-    type: openapi
-  - name: InventoryApi
-    url: ../openapi/inventory.yaml
-    type: openapi
+  - name: DispatchOrder_arazzo
+    url: ./DispatchOrder.arazzo.yaml
+    type: arazzo
+  - name: GetProducts_arazzo
+    url: ./GetProducts.arazzo.yaml
+    type: arazzo
 workflows:
   - workflowId: PlaceOrder
     inputs:
       required:
-        - createOrder
-        - getLocation
+        - dispatchOrder
+        - getProducts
       type: object
       properties:
-        createOrder:
+        dispatchOrder:
           required:
-            - requestId
+            - createOrder
           type: object
           properties:
-            requestId:
-              type: string
-              format: uuid
-        getLocation:
+            createOrder:
+              required:
+                - requestId
+              type: object
+              properties:
+                requestId:
+                  type: string
+                  format: uuid
+        getProducts:
           required:
-            - userEmail
+            - getLocation
           type: object
           properties:
-            userEmail:
-              type: string
-              format: email
+            getLocation:
+              required:
+                - userEmail
+              type: object
+              properties:
+                userEmail:
+                  type: string
+                  format: email
     steps:
-      - stepId: getLocation
-        operationId: $sourceDescriptions.LocationApi.getLocation
-        parameters:
-          - name: userEmail
-            in: query
-            value: $inputs.getLocation.userEmail
-          - name: Authorization
-            in: header
-            value: $specmatic.auth
-        successCriteria:
-          - condition: $statusCode == 200
-        outputs:
-          locationCode: '$response.body#/locationCode'
-          userId: '$response.body#/userId'
       - stepId: getProducts
-        operationId: $sourceDescriptions.ProductsApi.getProducts
         parameters:
-          - name: locationCode
-            in: query
-            value: $steps.getLocation.outputs.locationCode
-          - name: Authorization
-            in: header
-            value: $specmatic.auth
-        successCriteria:
-          - condition: $statusCode == 200
+          - name: getLocation
+            value:
+              userEmail: $inputs.getProducts.getLocation.userEmail
+            valueMode: literal
         onSuccess:
-          - name: IsArrayEmpty
+          - name: availableProductsIsArrayEmpty
             type: end
             criteria:
-              - condition: '$response.body#/0 == null'
+              - condition: '$outputs.availableProducts#/0 == null'
         outputs:
-          name: '$response.body#/0/name'
-          price: '$response.body#/0/price'
-          productId: '$response.body#/0/productId'
-          inventory: '$response.body#/0/inventory'
-      - stepId: createOrder
-        operationId: $sourceDescriptions.OrdersApi.createOrder
+          userId: $outputs.userId
+          userLocationCode: $outputs.userLocationCode
+          availableProducts: $outputs.availableProducts
+          productId: '$outputs.availableProducts#/0/productId'
+          inventory: '$outputs.availableProducts#/0/inventory'
+        workflowId: $sourceDescriptions.GetProducts_arazzo.GetProducts
+      - stepId: dispatchOrder
         parameters:
-          - name: requestId
-            in: header
-            value: $inputs.createOrder.requestId
-          - name: Authorization
-            in: header
-            value: $specmatic.auth
-        requestBody:
-          contentType: application/json
-          payload:
-            userId: $steps.getLocation.outputs.userId
-            productId: $steps.getProducts.outputs.productId
-            inventory: $steps.getProducts.outputs.inventory
-        successCriteria:
-          - condition: $statusCode == 201
+          - name: createOrder
+            value:
+              requestId: $inputs.dispatchOrder.createOrder.requestId
+              userId: $steps.getProducts.outputs.userId
+              productId: $steps.getProducts.outputs.productId
+              inventory: $steps.getProducts.outputs.inventory
+            valueMode: literal
         outputs:
-          orderId: '$response.body#/orderId'
-      - stepId: reserveInventory
-        operationId: $sourceDescriptions.InventoryApi.reserveInventory
-        parameters:
-          - name: orderId
-            in: query
-            value: $steps.createOrder.outputs.orderId
-          - name: Authorization
-            in: header
-            value: $specmatic.auth
-        successCriteria:
-          - condition: $statusCode == 200
-      - stepId: getOrderDetail
-        operationId: $sourceDescriptions.OrdersApi.getOrderDetail
-        parameters:
-          - name: orderId
-            in: path
-            value: $steps.createOrder.outputs.orderId
-          - name: Authorization
-            in: header
-            value: $specmatic.auth
-        successCriteria:
-          - condition: $statusCode == 200
-        outputs:
-          orderId: '$response.body#/orderId'
-          status: '$response.body#/status'
+          orderId: $outputs.orderId
+          orderStatus: $outputs.orderStatus
+        workflowId: $sourceDescriptions.DispatchOrder_arazzo.DispatchOrder
     outputs:
-      userLocationCode: $steps.getLocation.outputs.locationCode
-      productName: $steps.getProducts.outputs.name
-      productPrice: $steps.getProducts.outputs.price
-      productId: $steps.getProducts.outputs.productId
-      productInventory: $steps.getProducts.outputs.inventory
-      orderId: $steps.getOrderDetail.outputs.orderId
-      orderStatus: $steps.getOrderDetail.outputs.status
+      userId: $steps.getProducts.outputs.userId
+      userLocationCode: $steps.getProducts.outputs.userLocationCode
+      availableProducts: $steps.getProducts.outputs.availableProducts
+      orderId: $steps.dispatchOrder.outputs.orderId
+      orderStatus: $steps.dispatchOrder.outputs.orderStatus

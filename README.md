@@ -19,20 +19,124 @@ OpenAPI contracts and together through a Specmatic Arazzo workflow. All four API
 The OpenAPI contracts are in [`spec/openapi`](spec/openapi). Each API is an independent FastAPI application under [
 `services`](services).
 
-## PlaceOrder workflow
+## Arazzo Workflow Composition
 
-The Arazzo document at [`spec/arazzo/PlaceOrder.arazzo.yaml`](spec/arazzo/PlaceOrder.arazzo.yaml) calls the APIs in
-sequence and passes values between steps:
+This sample demonstrates how multiple Arazzo workflows can be composed into a single business workflow.
+The order placement process is split into two reusable workflows, `GetProducts` and `DispatchOrder`, which are orchestrated by the parent `PlaceOrder` workflow.
 
-1. `GET /location` looks up a user by email and returns `userId` and `locationCode`.
-2. `GET /products` uses the location code and returns product details. If the result is empty, the workflow ends without creating an order.
-3. `POST /orders` creates an order using the user, product, and inventory values, and returns an `orderId`.
-4. `PUT /inventory` reserves inventory for that order.
-5. `GET /orders/{orderId}` returns the final order details and status.
+### GetProducts workflow
 
-The example inputs are in [`spec/arazzo/PlaceOrder.arazzo_input.json`](spec/arazzo/PlaceOrder.arazzo_input.json). The
-default input uses the Bengaluru user and runs the complete flow; a second input uses the Delhi user to demonstrate the
-empty-products branch.
+Specification: [`GetProducts.arazzo.yaml`](spec/arazzo/GetProducts.arazzo.yaml)
+
+Retrieves the products available at a user's location.
+
+**Inputs**
+
+| Input | Description |
+| --- | --- |
+| `getLocation.userEmail` | Email address of the user. |
+
+**Steps**
+
+1. `GET /location` — Looks up the user by email.
+2. `GET /products` — Retrieves products using the location code obtained from the previous step.
+
+**Outputs**
+
+| Output | Description |
+| --- | --- |
+| `userId` | Identifier of the user. |
+| `userLocationCode` | Location code of the user. |
+| `availableProducts` | List of products available at the location. |
+
+### DispatchOrder workflow
+
+Specification: [`DispatchOrder.arazzo.yaml`](spec/arazzo/DispatchOrder.arazzo.yaml)
+
+Handles order creation, inventory reservation, and order status retrieval.
+
+**Inputs**
+
+| Input | Description |
+| --- | --- |
+| `createOrder.requestId` | Unique request identifier. |
+| `createOrder.userId` | Identifier of the user placing the order. |
+| `createOrder.productId` | Identifier of the product being ordered. |
+| `createOrder.inventory` | Inventory value of the selected product. |
+
+**Steps**
+
+1. `POST /orders` — Creates an order using the supplied inputs.
+2. `PUT /inventory` — Reserves inventory using the generated order ID.
+3. `GET /orders/{orderId}` — Retrieves the final order details.
+
+**Outputs**
+
+| Output | Description |
+| --- | --- |
+| `orderId` | Identifier of the created order. |
+| `orderStatus` | Final status of the order. |
+
+### PlaceOrder workflow
+
+Specification: [`PlaceOrder.arazzo.yaml`](spec/arazzo/PlaceOrder.arazzo.yaml)
+
+The parent workflow composes `GetProducts` and `DispatchOrder` into an end-to-end order placement process.
+
+**Inputs**
+
+| Input | Description |
+| --- | --- |
+| `getProducts.getLocation.userEmail` | Email address of the user. |
+| `dispatchOrder.createOrder.requestId` | Unique request identifier. |
+
+The remaining inputs required by `DispatchOrder` are obtained from the outputs of `GetProducts`.
+
+**Workflow references**
+
+The two Arazzo documents are registered under `sourceDescriptions` with `type: arazzo`.
+Instead of referencing individual API operations using `operationId`, the steps reference the nested workflows using `workflowId`.
+
+**Steps**
+
+1. **getProducts**
+   - Executes the `GetProducts` workflow with the supplied user email.
+   - Ends the parent workflow if no products are available.
+   - Extracts the user ID, product ID, and inventory for the first available product.
+
+2. **dispatchOrder**
+   - Executes the `DispatchOrder` workflow.
+   - Receives the request ID from the parent workflow inputs.
+   - Receives the user ID, product ID, and inventory from the preceding step.
+
+**Outputs**
+
+| Output | Source workflow |
+| --- | --- |
+| `userId` | `GetProducts` |
+| `userLocationCode` | `GetProducts` |
+| `availableProducts` | `GetProducts` |
+| `orderId` | `DispatchOrder` |
+| `orderStatus` | `DispatchOrder` |
+
+### Example inputs
+
+The example inputs are defined in [`PlaceOrder.arazzo_input.json`](spec/arazzo/PlaceOrder.arazzo_input.json).
+
+Two examples demonstrate the different execution paths.
+
+**`DEFAULT`**
+
+- Uses the Bengaluru user (`blr@specmatic.io`).
+- Executes both nested workflows.
+- Creates an order, reserves inventory, and retrieves the final order status.
+
+**`getProducts.availableProductsIsArrayEmpty`**
+
+- Uses the Delhi user (`del@specmatic.io`).
+- Executes only the `GetProducts` workflow.
+- Ends the parent workflow when no products are available.
+- Skips `DispatchOrder`, without creating an order.
 
 ## Authentication
 
@@ -148,7 +252,7 @@ docker compose --profile studio down -v --remove-orphans
 ## Project files
 
 - `spec/openapi/` — the four OpenAPI contracts.
-- `spec/arazzo/` — the Arazzo workflow and sample inputs.
+- `spec/arazzo/` — the Arazzo workflows and sample inputs.
 - `tests/contract/` — per-service Specmatic suites and Python auth checks.
 - `tests/workflow/arazzo/` — Specmatic configuration and test for the workflow.
 - `scripts/` — database seeding, Keycloak and Vault setup, and demo certificate generation.

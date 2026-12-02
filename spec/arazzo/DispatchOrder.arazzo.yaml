@@ -1,0 +1,86 @@
+arazzo: 1.1.0
+info:
+  title: Arazzo Workflow
+  version: 1.0.0
+sourceDescriptions:
+- name: OrdersApi
+  url: "../openapi/orders.yaml"
+  type: openapi
+- name: InventoryApi
+  url: "../openapi/inventory.yaml"
+  type: openapi
+workflows:
+- workflowId: DispatchOrder
+  inputs:
+    required:
+    - createOrder
+    type: object
+    properties:
+      createOrder:
+        required:
+        - inventory
+        - productId
+        - requestId
+        - userId
+        type: object
+        properties:
+          requestId:
+            type: string
+            format: uuid
+          userId:
+            minimum: 1
+            type: integer
+          productId:
+            minimum: 1
+            type: integer
+          inventory:
+            minimum: 1
+            type: integer
+  steps:
+  - stepId: createOrder
+    parameters:
+    - name: requestId
+      in: header
+      value: "$inputs.createOrder.requestId"
+    - name: Authorization
+      in: header
+      value: "$specmatic.auth"
+    requestBody:
+      contentType: application/json
+      payload:
+        userId: "$inputs.createOrder.userId"
+        productId: "$inputs.createOrder.productId"
+        inventory: "$inputs.createOrder.inventory"
+    successCriteria:
+    - condition: "$statusCode == 201"
+    outputs:
+      orderId: "$response.body#/orderId"
+    operationId: "$sourceDescriptions.OrdersApi.createOrder"
+  - stepId: reserveInventory
+    parameters:
+    - name: orderId
+      in: query
+      value: "$steps.createOrder.outputs.orderId"
+    - name: Authorization
+      in: header
+      value: "$specmatic.auth"
+    successCriteria:
+    - condition: "$statusCode == 200"
+    operationId: "$sourceDescriptions.InventoryApi.reserveInventory"
+  - stepId: getOrderDetail
+    parameters:
+    - name: orderId
+      in: path
+      value: "$steps.createOrder.outputs.orderId"
+    - name: Authorization
+      in: header
+      value: "$specmatic.auth"
+    successCriteria:
+    - condition: "$statusCode == 200"
+    outputs:
+      orderId: "$response.body#/orderId"
+      status: "$response.body#/status"
+    operationId: "$sourceDescriptions.OrdersApi.getOrderDetail"
+  outputs:
+    orderId: "$steps.getOrderDetail.outputs.orderId"
+    orderStatus: "$steps.getOrderDetail.outputs.status"

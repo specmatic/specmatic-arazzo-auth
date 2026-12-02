@@ -10,47 +10,23 @@ systemUnderTest:
         - spec:
             id: placeOrderArazzoSpec
             path: ./arazzo/PlaceOrder.arazzo.yaml
+        - spec:
+            id: getProductsArazzoSpec
+            path: ./arazzo/GetProducts.arazzo.yaml
+            supportingInterface: true
+        - spec:
+            id: dispatchOrdersArazzoSpec
+            path: ./arazzo/DispatchOrder.arazzo.yaml
+            supportingInterface: true
     runOptions:
       arazzo:
         type: test
         specs:
         - spec:
-            id: placeOrderArazzoSpec
-            vault:
-              profiles:
-                commerceVault:
-                  type: hashicorp
-                  url: http://vault-commerce:8200
-                  mount: secret
-                  tokenKey: COMMERCE_VAULT_TOKEN
-                  version: 2
-                identityVault:
-                  type: hashicorp
-                  url: http://vault-identity:8200
-                  mount: secret
-                  tokenKey: IDENTITY_VAULT_TOKEN
-                  version: 2
-              bindings:
-              - binding:
-                  when:
-                    workflow: PlaceOrder
-                    step: getLocation
-                  use: commerceVault
-              - binding:
-                  when:
-                    workflow: PlaceOrder
-                    step: getProducts
-                  use: commerceVault
-              - binding:
-                  when:
-                    source: OrdersApi
-                    workflow: PlaceOrder
-                  use: commerceVault
-              - binding:
-                  when:
-                    workflow: PlaceOrder
-                    step: reserveInventory
-                  use: identityVault
+            id: getProductsArazzoSpec
+            baseUrls:
+              LocationApi: https://location:8000
+              ProductsApi: https://products:8000
             security:
               profiles:
                 apiMtls:
@@ -84,6 +60,64 @@ systemUnderTest:
                       vault:
                         secretKey: commerce
                         field: /products_password
+              bindings:
+              - binding:
+                  when:
+                    workflow: GetProducts
+                    step: getLocation
+                  use: locationStaticBearer
+              - binding:
+                  when:
+                    workflow: GetProducts
+                    step: getProducts
+                  use: productsPasswordGrant
+            vault:
+              profiles:
+                commerceVault:
+                  type: hashicorp
+                  url: http://vault-commerce:8200
+                  mount: secret
+                  tokenKey: COMMERCE_VAULT_TOKEN
+                  version: 2
+              bindings:
+              - binding:
+                  use: commerceVault
+        - spec:
+            id: dispatchOrdersArazzoSpec
+            vault:
+              profiles:
+                commerceVault:
+                  type: hashicorp
+                  url: http://vault-commerce:8200
+                  mount: secret
+                  tokenKey: COMMERCE_VAULT_TOKEN
+                  version: 2
+                identityVault:
+                  type: hashicorp
+                  url: http://vault-identity:8200
+                  mount: secret
+                  tokenKey: IDENTITY_VAULT_TOKEN
+                  version: 2
+              bindings:
+              - binding:
+                  when:
+                    source: OrdersApi
+                    workflow: DispatchOrder
+                  use: commerceVault
+              - binding:
+                  when:
+                    workflow: DispatchOrder
+                    step: reserveInventory
+                  use: identityVault
+            security:
+              profiles:
+                apiMtls:
+                  mtls:
+                    keyStore:
+                      file: ../../../certs/specmatic-client.jks
+                      alias: specmatic-client
+                      password: changeit
+                    keyStorePassword: changeit
                 ordersClientCredentialsBasic:
                   extends: apiMtls
                   oauth2:
@@ -126,26 +160,14 @@ systemUnderTest:
               bindings:
               - binding:
                   when:
-                    workflow: PlaceOrder
-                    step: getLocation
-                  use: locationStaticBearer
-              - binding:
-                  when:
-                    workflow: PlaceOrder
-                    step: getProducts
-                  use: productsPasswordGrant
-              - binding:
-                  when:
                     source: OrdersApi
-                    workflow: PlaceOrder
+                    workflow: DispatchOrder
                   use: ordersClientCredentialsBasic
               - binding:
                   when:
-                    workflow: PlaceOrder
+                    workflow: DispatchOrder
                     step: reserveInventory
                   use: inventoryJwtOauth
             baseUrls:
-              LocationApi: https://location:8000
-              ProductsApi: https://products:8000
               OrdersApi: https://orders:8000
               InventoryApi: https://inventory:8000
