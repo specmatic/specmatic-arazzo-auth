@@ -208,9 +208,10 @@ def _container_logs(container: DockerContainer) -> str:
 
 def _copy_reports(project_root: Path, name: str) -> None:
     if name == "arazzo":
-        return
+        source = project_root / "tests" / "workflow" / "arazzo" / "build" / "reports" / "specmatic"
+    else:
+        source = project_root / "tests" / "contract" / name / "build" / "reports" / "specmatic"
 
-    source = project_root / "tests" / "contract" / name / "build" / "reports" / "specmatic"
     if not source.exists():
         return
 
